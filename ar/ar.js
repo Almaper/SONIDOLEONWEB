@@ -378,11 +378,14 @@ async function arrancar(giro) {
   // reconocimiento de la cámara corrige la posición poco a poco. Sin imagen, sigue con el giroscopio.
   const E = new THREE.Matrix4(), qPrev = new THREE.Quaternion(), Rg = new THREE.Matrix4(), Mm = new THREE.Matrix4();
   const pE = new THREE.Vector3(), qE = new THREE.Quaternion(), sE = new THREE.Vector3();
-  let hayE = false; const qPrevCam = new THREE.Quaternion();
+  let hayE = false, velGiro = 0; const qPrevCam = new THREE.Quaternion();
   renderer.setAnimationLoop(() => {
     const a = anchors.find(x => x.visible);
     // 1) predicción con el giroscopio: lo que ha girado el móvil desde el fotograma anterior
     const giro = hayGiro && SEG !== 'camara';
+    const nowF = performance.now(), dtF = Math.max(0.001, (nowF - (window.__tF || nowF)) / 1000); window.__tF = nowF;
+    const wGiro = hayGiro ? THREE.MathUtils.radToDeg(qDev.angleTo(qPrev)) / dtF : 90;   // grados/s
+    velGiro = velGiro * 0.8 + wGiro * 0.2;
     if (hayE && giro) {
       qd.copy(qDev).invert().multiply(qPrev);
       E.premultiply(Rg.makeRotationFromQuaternion(qd));
@@ -398,7 +401,9 @@ async function arrancar(giro) {
       else {
         E.decompose(pE, qE, sE);
         const lejos = pE.distanceTo(pT) > 0.5 || qE.angleTo(qT) > 0.6;
-        const k = lejos ? 1 : (giro ? 0.25 : 0.45);
+        // móvil quieto: corrección muy suave (quita el temblor); moviéndose: más rápida (el giroscopio ya va bien)
+        const mov = THREE.MathUtils.clamp(velGiro / 45, 0, 1);
+        const k = lejos ? 1 : (giro ? 0.04 + 0.22 * mov : 0.12 + 0.3 * mov);
         pE.lerp(pT, k); qE.slerp(qT, k); sE.lerp(sT, k);
         E.compose(pE, qE, sE);
       }
