@@ -201,15 +201,15 @@ function fuego(e) {
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     // suma luz sobre la cámara: el color se añade y la transparencia del lienzo no cambia
-    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
-    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
     uniforms: { escala: { value: 1 } },
     vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; varying vec3 vC; varying float vA;
       uniform float escala;
       void main(){ vC=color; vA=alpha; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*mv;
         gl_PointSize = size * escala / max(0.001, -mv.z); }`,
     fragmentShader: `varying vec3 vC; varying float vA;
-      void main(){ vec2 p=gl_PointCoord-0.5; float d=length(p)*2.0; float a=smoothstep(1.0,0.0,d); a*=a; gl_FragColor=vec4(vC*a*vA, 0.0); }`
+      void main(){ vec2 p=gl_PointCoord-0.5; float d=length(p)*2.0; float a=smoothstep(1.0,0.0,d); a*=a; float al=a*vA; gl_FragColor=vec4(vC*al, al*0.85); }`
   });
   const points = new THREE.Points(geo, mat); points.frustumCulled = false; points.renderOrder = 5;
   let next = 0, acc = 0;
@@ -240,7 +240,7 @@ function fuego(e) {
       const c = k < 0.25 ? [1.0, 0.92 - k, 0.6 - k * 2] : k < 0.65 ? [1.0, 0.7 - (k - 0.25) * 1.2, 0.12] : [0.6 - (k - 0.65), 0.18, 0.06];
       col[i * 3] = c[0]; col[i * 3 + 1] = Math.max(0, c[1]); col[i * 3 + 2] = Math.max(0, c[2]);
       alpha[i] = (k < 0.1 ? k / 0.1 : 1 - k) * 0.9;
-      size[i] = (0.6 + k * 5.0);
+      size[i] = (1.0 + k * 7.0);
     }
     geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = geo.attributes.size.needsUpdate = geo.attributes.alpha.needsUpdate = true;
   }
@@ -261,7 +261,7 @@ async function arrancar(giro) {
   $('bActivar').disabled = true;
   await giro;
   mind = new MindARThree({ container: $('ar'), imageTargetSrc: targetSrc, maxTrack: 1, uiLoading: 'no', uiScanning: 'no', uiError: 'no',
-                           filterMinCF: 0.0001, filterBeta: 0.004, missTolerance: 6, warmupTolerance: 3 });
+                           filterMinCF: 0.001, filterBeta: 1, missTolerance: 8, warmupTolerance: 2 });
   const { renderer, scene, camera } = mind;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -321,7 +321,14 @@ async function arrancar(giro) {
 
   const anchors = [];
   const nT = Math.max(1, (m.imagenes || []).length || m.objetivos || 1);
-  for (let i = 0; i < nT; i++) anchors.push(mind.addAnchor(i));
+  // cada vez que la cámara reconoce la torre (en cualquiera de sus imágenes: calibración, limpia, noche, fuego, dorada)
+  // se guarda la medida y cómo estaba girado el móvil en ese momento
+  const medida = { M: new THREE.Matrix4(), q: new THREE.Quaternion(), nueva: false };
+  for (let i = 0; i < nT; i++) {
+    const an = mind.addAnchor(i);
+    an.onTargetUpdate = () => { if (an.visible) { medida.M.copy(an.group.matrix); medida.q.copy(qDev); medida.nueva = true; } };
+    anchors.push(an);
+  }
   const mA = new THREE.Matrix4(), qA = new THREE.Quaternion(), tmp = new THREE.Matrix4(), qd = new THREE.Quaternion();
   let visto = false, perdidoDesde = 0;
 
@@ -356,21 +363,39 @@ async function arrancar(giro) {
     else { tAnim += dt; tAnim += (T - tAnim) * 0.04; }      // avanza con el reloj del móvil y se corrige poco a poco
     return tAnim;
   }
+  // Seguimiento como las apps de AR: el giroscopio mueve la escena al instante (sin temblor ni retraso) y cada
+  // reconocimiento de la cámara corrige la posición poco a poco. Sin imagen, sigue con el giroscopio.
+  const E = new THREE.Matrix4(), qPrev = new THREE.Quaternion(), Rg = new THREE.Matrix4(), Mm = new THREE.Matrix4();
+  const pE = new THREE.Vector3(), qE = new THREE.Quaternion(), sE = new THREE.Vector3();
+  let hayE = false;
   renderer.setAnimationLoop(() => {
     const a = anchors.find(x => x.visible);
+    // 1) predicción con el giroscopio: lo que ha girado el móvil desde el fotograma anterior
+    if (hayE && hayGiro) {
+      qd.copy(qDev).invert().multiply(qPrev);
+      E.premultiply(Rg.makeRotationFromQuaternion(qd));
+    }
+    qPrev.copy(qDev);
+    // 2) corrección con la cámara (la medida, llevada al giro de ahora)
+    if (medida.nueva) {
+      medida.nueva = false;
+      Mm.copy(medida.M);
+      if (hayGiro) Mm.premultiply(Rg.makeRotationFromQuaternion(qd.copy(qDev).invert().multiply(medida.q)));
+      Mm.decompose(pT, qT, sT);
+      if (!hayE) { E.copy(Mm); hayE = true; }
+      else {
+        E.decompose(pE, qE, sE);
+        const lejos = pE.distanceTo(pT) > 0.5 || qE.angleTo(qT) > 0.6;
+        const k = lejos ? 1 : (hayGiro ? 0.3 : 0.5);
+        pE.lerp(pT, k); qE.slerp(qT, k); sE.lerp(sT, k);
+        E.compose(pE, qE, sE);
+      }
+    }
     if (a) {
-      mA.copy(a.group.matrix); qA.copy(qDev);
-      suavizar(mA); world.visible = true;
       if (!anclado) { anclado = true; anclajes++; presencia(); if (MODE === 'prueba' && !visto) empezarPrueba(); }
       visto = true; perdidoDesde = 0;
-    } else if (visto) {
-      if (anclado) { anclado = false; perdidoDesde = performance.now(); presencia(); }
-      if (hayGiro) {                    // la cámara giró desde que se vio la imagen: se gira el mundo al revés
-        qd.copy(qDev).invert().multiply(qA);
-        suavizar(mT.makeRotationFromQuaternion(qd).multiply(mA));
-      } else suavizar(mA);
-      world.visible = true;
-    } else world.visible = false;
+    } else if (visto && anclado) { anclado = false; perdidoDesde = performance.now(); presencia(); }
+    if (hayE) { world.matrix.copy(E); world.visible = true; } else world.visible = false;
     world.matrixWorldNeedsUpdate = true;
 
     // cues
@@ -413,6 +438,7 @@ async function arrancar(giro) {
             const fw = new THREE.Vector3(0, 0, 1).transformDirection(M.holder.children[0].getObjectByName('dragon')?.matrixWorld || M.holder.matrixWorld);
             const fwL = content.worldToLocal(fw.clone().add(content.getWorldPosition(new THREE.Vector3()))).normalize();
             d = o.clone().sub(h).normalize().multiplyScalar(0.3).add(fwL.multiplyScalar(0.7)).normalize();
+            if (x.e.objetivo) d.multiplyScalar(0.4).add(new THREE.Vector3(...x.e.objetivo).sub(o).normalize().multiplyScalar(0.6)).normalize();   // hacia el público
             if (x.e.bajar) d.y -= x.e.bajar; d.normalize();
           }
           const px = renderer.getDrawingBufferSize(new THREE.Vector2()).y;
