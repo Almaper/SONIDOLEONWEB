@@ -199,36 +199,41 @@ async function pedirGiro() {
   try { if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') await DeviceOrientationEvent.requestPermission(); } catch (e) {}
 }
 
-/* ---------------- fuego (partículas que suman luz) ---------------- */
-function fuego(e) {
-  const N = e.particulas || 900;
-  const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), size = new Float32Array(N), alpha = new Float32Array(N);
-  const vel = new Float32Array(N * 3), age = new Float32Array(N).fill(99), life = new Float32Array(N);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  geo.setAttribute('size', new THREE.BufferAttribute(size, 1));
-  geo.setAttribute('alpha', new THREE.BufferAttribute(alpha, 1));
+/* ---------------- fuego: planos con textura que miran a la cámara (funciona igual en iPhone y Android) ---------------- */
+function fuego(e, W) {
+  const N = Math.min(e.particulas || 700, 900);
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
+  geo.setIndex([0, 1, 2, 0, 2, 3]);
+  const iPos = new Float32Array(N * 3), iCol = new Float32Array(N * 3), iSize = new Float32Array(N), iAlpha = new Float32Array(N);
+  geo.setAttribute('iPos', new THREE.InstancedBufferAttribute(iPos, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('iCol', new THREE.InstancedBufferAttribute(iCol, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('iSize', new THREE.InstancedBufferAttribute(iSize, 1).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('iAlpha', new THREE.InstancedBufferAttribute(iAlpha, 1).setUsage(THREE.DynamicDrawUsage));
+  geo.instanceCount = N;
   const mat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false,
-    // suma luz sobre la cámara: el color se añade y la transparencia del lienzo no cambia
+    transparent: true, depthWrite: false, depthTest: true,
+    // mezcla «premultiplicada» normal: el color nunca pasa de la opacidad (lo que exige Safari)
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { escala: { value: 1 } },
-    vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; varying vec3 vC; varying float vA;
-      uniform float escala;
-      void main(){ vC=color; vA=alpha; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*mv;
-        gl_PointSize = size * escala / max(0.001, -mv.z); }`,
-    fragmentShader: `varying vec3 vC; varying float vA;
-      void main(){ vec2 p=gl_PointCoord-0.5; float d=length(p)*2.0; float a=smoothstep(1.0,0.0,d); a*=a; float al=a*vA; gl_FragColor=vec4(vC*al, al*0.85); }`
+    uniforms: {},
+    vertexShader: `attribute vec3 iPos; attribute vec3 iCol; attribute float iSize; attribute float iAlpha;
+      varying vec2 vUv; varying vec3 vC; varying float vA;
+      void main(){ vUv = position.xy; vC = iCol; vA = iAlpha;
+        vec4 mv = modelViewMatrix * vec4(iPos, 1.0);
+        float sc = length(modelViewMatrix[0].xyz);   // metros -> unidades de la cámara (MindAR no usa metros)
+        mv.xy += position.xy * iSize * sc;            // siempre de cara a la cámara
+        gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `varying vec2 vUv; varying vec3 vC; varying float vA;
+      void main(){ float d = length(vUv) * 2.0; float a = clamp(1.0 - d, 0.0, 1.0); a = a * a * vA;
+        if (a < 0.003) discard; gl_FragColor = vec4(vC * a, a); }`
   });
-  const points = new THREE.Points(geo, mat); points.frustumCulled = false; points.renderOrder = 5;
+  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.renderOrder = 5;
+  const vel = new Float32Array(N * 3), age = new Float32Array(N).fill(99), life = new Float32Array(N).fill(1);
   let next = 0, acc = 0;
-  const speed = e.velocidad || 22, spread = e.apertura || 0.22, rate = e.ritmo || 420;
+  const speed = e.velocidad || 22, spread = e.apertura || 0.25, rate = e.ritmo || 380;
   const tmp = new THREE.Vector3(), a1 = new THREE.Vector3(), a2 = new THREE.Vector3();
-  function update(dt, o, d, escala) {
-    // tamaño de los puntos en píxeles: metros -> unidades de la escena (1/ancho) -> píxeles a esa distancia
-    mat.uniforms.escala.value = escala;
+  function update(dt, o, d) {
     if (o) {
       acc += rate * dt;
       a1.set(1, 0, 0).cross(d); if (a1.lengthSq() < 1e-4) a1.set(0, 1, 0).cross(d); a1.normalize(); a2.copy(d).cross(a1);
@@ -236,26 +241,31 @@ function fuego(e) {
         acc -= 1; const i = next; next = (next + 1) % N;
         const r = Math.sqrt(Math.random()) * spread, th = Math.random() * Math.PI * 2;
         tmp.copy(d).addScaledVector(a1, Math.cos(th) * r).addScaledVector(a2, Math.sin(th) * r).normalize();
-        const v = speed * (0.75 + Math.random() * 0.5);
+        const v = speed * (0.7 + Math.random() * 0.5);
         vel[i * 3] = tmp.x * v; vel[i * 3 + 1] = tmp.y * v; vel[i * 3 + 2] = tmp.z * v;
-        pos[i * 3] = o.x; pos[i * 3 + 1] = o.y; pos[i * 3 + 2] = o.z;
-        age[i] = Math.random() * 0.03; life[i] = 0.8 + Math.random() * 0.5;
+        iPos[i * 3] = o.x; iPos[i * 3 + 1] = o.y; iPos[i * 3 + 2] = o.z;
+        age[i] = Math.random() * 0.02; life[i] = 0.7 + Math.random() * 0.5;
       }
     }
     for (let i = 0; i < N; i++) {
-      if (age[i] > life[i]) { alpha[i] = 0; size[i] = 0; continue; }
+      if (age[i] > life[i]) { iAlpha[i] = 0; iSize[i] = 0; continue; }
       age[i] += dt; const k = Math.min(1, age[i] / life[i]);
-      vel[i * 3] *= 1 - 1.6 * dt; vel[i * 3 + 1] = vel[i * 3 + 1] * (1 - 1.6 * dt) + 7 * dt; vel[i * 3 + 2] *= 1 - 1.6 * dt;   // frena y sube (caliente)
-      pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] += vel[i * 3 + 1] * dt; pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
-      // blanco-amarillo → naranja → rojo oscuro (humo)
-      const c = k < 0.25 ? [1.0, 0.92 - k, 0.6 - k * 2] : k < 0.65 ? [1.0, 0.7 - (k - 0.25) * 1.2, 0.12] : [0.6 - (k - 0.65), 0.18, 0.06];
-      col[i * 3] = c[0]; col[i * 3 + 1] = Math.max(0, c[1]); col[i * 3 + 2] = Math.max(0, c[2]);
-      alpha[i] = (k < 0.1 ? k / 0.1 : 1 - k) * 0.9;
-      size[i] = (1.0 + k * 7.0);
+      const f = 1 - 0.7 * dt;
+      vel[i * 3] *= f; vel[i * 3 + 1] = vel[i * 3 + 1] * f + 1.5 * dt; vel[i * 3 + 2] *= f;
+      iPos[i * 3] += vel[i * 3] * dt; iPos[i * 3 + 1] += vel[i * 3 + 1] * dt; iPos[i * 3 + 2] += vel[i * 3 + 2] * dt;
+      // amarillo casi blanco -> naranja -> rojo -> humo oscuro
+      let r, g, b;
+      if (k < 0.35) { r = 1; g = 0.95 - k * 0.6; b = 0.6 - k * 1.5; }
+      else if (k < 0.75) { r = 1; g = 0.74 - (k - 0.35) * 1.1; b = 0.08; }
+      else { r = 1 - (k - 0.75) * 1.6; g = 0.3 - (k - 0.75) * 0.8; b = 0.06; }
+      iCol[i * 3] = Math.max(0, r); iCol[i * 3 + 1] = Math.max(0, g); iCol[i * 3 + 2] = Math.max(0, b);
+      iAlpha[i] = (k < 0.06 ? k / 0.06 : 1 - Math.pow(k, 2)) * 0.5;
+      iSize[i] = 0.5 + k * 3.2;
     }
-    geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = geo.attributes.size.needsUpdate = geo.attributes.alpha.needsUpdate = true;
+    for (const n of ['iPos', 'iCol', 'iSize', 'iAlpha']) geo.attributes[n].needsUpdate = true;
   }
-  return { points, update };
+  function stats() { let n = 0, m = 0; for (let i = 0; i < N; i++) if (age[i] <= life[i]) { n++; m = Math.max(m, Math.hypot(vel[i*3], vel[i*3+1], vel[i*3+2])); } return { vivas: n, velMax: m, acc }; }
+  return { points: mesh, update };
 }
 
 /* ---------------- AR ---------------- */
@@ -272,7 +282,7 @@ async function arrancar(giro) {
   $('bActivar').disabled = true;
   await giro;
   mind = new MindARThree({ container: $('ar'), imageTargetSrc: targetSrc, maxTrack: 1, uiLoading: 'no', uiScanning: 'no', uiError: 'no',
-                           filterMinCF: 0.001, filterBeta: 1, missTolerance: 8, warmupTolerance: 2 });
+                           filterMinCF: 0.0001, filterBeta: 0.01, missTolerance: 8, warmupTolerance: 3 });
   const { renderer, scene, camera } = mind;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -302,7 +312,7 @@ async function arrancar(giro) {
       if (e.tipo === 'fuego') {
         const bone = M.holder.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(e.hueso || '')) || null;
         const head = M.holder.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(e.cabeza || '')) || (bone && bone.parent && bone.parent.parent) || null;
-        const f = fuego(e); content.add(f.points);
+        const f = fuego(e, W); content.add(f.points);
         const luz = new THREE.PointLight(0xff8a30, 0, (e.alcance || 18) / W, 0); content.add(luz);
         return { e, kind: 'fuego', bone, head, f, luz };
       }
@@ -335,9 +345,12 @@ async function arrancar(giro) {
   // cada vez que la cámara reconoce la torre (en cualquiera de sus imágenes: calibración, limpia, noche, fuego, dorada)
   // se guarda la medida y cómo estaba girado el móvil en ese momento
   const medida = { M: new THREE.Matrix4(), q: new THREE.Quaternion(), nueva: false };
+  let activo = null;
   for (let i = 0; i < nT; i++) {
     const an = mind.addAnchor(i);
-    an.onTargetUpdate = () => { if (an.visible) { medida.M.copy(an.group.matrix); medida.q.copy(qEn(performance.now() / 1000 - LAT)); medida.nueva = true; } };
+    an.onTargetFound = () => { if (activo === null) activo = i; };
+    an.onTargetLost = () => { if (activo === i) activo = null; };
+    an.onTargetUpdate = () => { if (an.visible && (activo === null || activo === i)) { activo = i; medida.M.copy(an.group.matrix); medida.q.copy(qEn(performance.now() / 1000 - LAT)); medida.nueva = true; } };
     anchors.push(an);
   }
   const mA = new THREE.Matrix4(), qA = new THREE.Quaternion(), tmp = new THREE.Matrix4(), qd = new THREE.Quaternion();
@@ -402,8 +415,14 @@ async function arrancar(giro) {
         E.decompose(pE, qE, sE);
         const lejos = pE.distanceTo(pT) > 0.5 || qE.angleTo(qT) > 0.6;
         // móvil quieto: corrección muy suave (quita el temblor); moviéndose: más rápida (el giroscopio ya va bien)
+        // zona muerta: si la diferencia es pequeña (temblor del reconocimiento) no se corrige; si es mayor, despacio
+        const dp = pE.distanceTo(pT), da = qE.angleTo(qT);
+        const err = Math.max(dp / 0.015, da / THREE.MathUtils.degToRad(0.9));   // 1 = en el límite
         const mov = THREE.MathUtils.clamp(velGiro / 45, 0, 1);
-        const k = lejos ? 1 : (giro ? 0.04 + 0.22 * mov : 0.12 + 0.3 * mov);
+        let k = err < 1 ? 0 : Math.min(1, (err - 1) * 0.04) * (giro ? 1 : 2);
+        if (!giro) k = Math.max(k, 0.03);
+        k = Math.min(0.35, k + mov * 0.05);
+        if (lejos) k = 1;
         pE.lerp(pT, k); qE.slerp(qT, k); sE.lerp(sT, k);
         E.compose(pE, qE, sE);
       }
@@ -459,7 +478,7 @@ async function arrancar(giro) {
             const fw = new THREE.Vector3(0, 0, 1).transformDirection(M.holder.children[0].getObjectByName('dragon')?.matrixWorld || M.holder.matrixWorld);
             const fwL = content.worldToLocal(fw.clone().add(content.getWorldPosition(new THREE.Vector3()))).normalize();
             d = o.clone().sub(h).normalize().multiplyScalar(0.3).add(fwL.multiplyScalar(0.7)).normalize();
-            if (x.e.objetivo) d.multiplyScalar(0.4).add(new THREE.Vector3(...x.e.objetivo).sub(o).normalize().multiplyScalar(0.6)).normalize();   // hacia el público
+            if (x.e.objetivo) d.multiplyScalar(0.15).add(new THREE.Vector3(...x.e.objetivo).sub(o).normalize().multiplyScalar(0.85)).normalize();   // hacia el público
             if (x.e.bajar) d.y -= x.e.bajar; d.normalize();
           }
           const px = renderer.getDrawingBufferSize(new THREE.Vector2()).y;
