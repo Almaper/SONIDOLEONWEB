@@ -7,6 +7,7 @@
 //   sin k: modo prueba (el show arranca al anclar; botón Repetir) · &debug=1: datos técnicos
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { MindARThree } from './lib/mindar/mindar-image-three.prod.js';
 
 const $ = id => document.getElementById(id);
@@ -47,6 +48,7 @@ try {
 document.title = (cfg.titulo || 'Lumentia AR') + ' · Sonido León';
 $('cTitulo').textContent = cfg.titulo || 'Lumentia AR';
 if (cfg.invitacion) $('iTitulo').textContent = cfg.invitacion;
+if (cfg.credito) $('iCredito').textContent = cfg.credito;
 if (cfg.marcador?.ancho_m && cfg.marcador?.alto_m) $('mira').firstElementChild.style.aspectRatio = cfg.marcador.ancho_m + '/' + cfg.marcador.alto_m;
 const MODE = KEY ? 'directo' : (cfg.hora ? 'hora' : 'prueba');
 if (MODE === 'hora') state = { st: 'play', t0: Date.parse(cfg.hora), pos: 0, seq: 0, cues: null };
@@ -105,6 +107,7 @@ $('bCopiar').onclick = async () => { try { await navigator.clipboard.writeText(l
 
 /* ---------------- carga de modelos y marcador ---------------- */
 const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
 const modelos = {};               // id -> { root, mixer, action, dur, def }
 let pasos = (cfg.modelos || []).length + 1, hechos = 0;
 const paso = txt => progreso(++hechos / pasos, txt);
@@ -185,6 +188,65 @@ async function pedirGiro() {
   try { if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') await DeviceOrientationEvent.requestPermission(); } catch (e) {}
 }
 
+/* ---------------- fuego (partículas que suman luz) ---------------- */
+function fuego(e) {
+  const N = e.particulas || 900;
+  const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), size = new Float32Array(N), alpha = new Float32Array(N);
+  const vel = new Float32Array(N * 3), age = new Float32Array(N).fill(99), life = new Float32Array(N);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('size', new THREE.BufferAttribute(size, 1));
+  geo.setAttribute('alpha', new THREE.BufferAttribute(alpha, 1));
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    // suma luz sobre la cámara: el color se añade y la transparencia del lienzo no cambia
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    uniforms: { escala: { value: 1 } },
+    vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; varying vec3 vC; varying float vA;
+      uniform float escala;
+      void main(){ vC=color; vA=alpha; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*mv;
+        gl_PointSize = size * escala / max(0.001, -mv.z); }`,
+    fragmentShader: `varying vec3 vC; varying float vA;
+      void main(){ vec2 p=gl_PointCoord-0.5; float d=length(p)*2.0; float a=smoothstep(1.0,0.0,d); a*=a; gl_FragColor=vec4(vC*a*vA, 0.0); }`
+  });
+  const points = new THREE.Points(geo, mat); points.frustumCulled = false; points.renderOrder = 5;
+  let next = 0, acc = 0;
+  const speed = e.velocidad || 22, spread = e.apertura || 0.22, rate = e.ritmo || 420;
+  const tmp = new THREE.Vector3(), a1 = new THREE.Vector3(), a2 = new THREE.Vector3();
+  function update(dt, o, d, escala) {
+    // tamaño de los puntos en píxeles: metros -> unidades de la escena (1/ancho) -> píxeles a esa distancia
+    mat.uniforms.escala.value = escala;
+    if (o) {
+      acc += rate * dt;
+      a1.set(1, 0, 0).cross(d); if (a1.lengthSq() < 1e-4) a1.set(0, 1, 0).cross(d); a1.normalize(); a2.copy(d).cross(a1);
+      while (acc >= 1) {
+        acc -= 1; const i = next; next = (next + 1) % N;
+        const r = Math.sqrt(Math.random()) * spread, th = Math.random() * Math.PI * 2;
+        tmp.copy(d).addScaledVector(a1, Math.cos(th) * r).addScaledVector(a2, Math.sin(th) * r).normalize();
+        const v = speed * (0.75 + Math.random() * 0.5);
+        vel[i * 3] = tmp.x * v; vel[i * 3 + 1] = tmp.y * v; vel[i * 3 + 2] = tmp.z * v;
+        pos[i * 3] = o.x; pos[i * 3 + 1] = o.y; pos[i * 3 + 2] = o.z;
+        age[i] = Math.random() * 0.03; life[i] = 0.8 + Math.random() * 0.5;
+      }
+    }
+    for (let i = 0; i < N; i++) {
+      if (age[i] > life[i]) { alpha[i] = 0; size[i] = 0; continue; }
+      age[i] += dt; const k = Math.min(1, age[i] / life[i]);
+      vel[i * 3] *= 1 - 1.6 * dt; vel[i * 3 + 1] = vel[i * 3 + 1] * (1 - 1.6 * dt) + 7 * dt; vel[i * 3 + 2] *= 1 - 1.6 * dt;   // frena y sube (caliente)
+      pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] += vel[i * 3 + 1] * dt; pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
+      // blanco-amarillo → naranja → rojo oscuro (humo)
+      const c = k < 0.25 ? [1.0, 0.92 - k, 0.6 - k * 2] : k < 0.65 ? [1.0, 0.7 - (k - 0.25) * 1.2, 0.12] : [0.6 - (k - 0.65), 0.18, 0.06];
+      col[i * 3] = c[0]; col[i * 3 + 1] = Math.max(0, c[1]); col[i * 3 + 2] = Math.max(0, c[2]);
+      alpha[i] = (k < 0.1 ? k / 0.1 : 1 - k) * 0.9;
+      size[i] = (0.6 + k * 5.0);
+    }
+    geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = geo.attributes.size.needsUpdate = geo.attributes.alpha.needsUpdate = true;
+  }
+  return { points, update };
+}
+
 /* ---------------- AR ---------------- */
 let mind = null;
 $('bActivar').onclick = () => { const g = pedirGiro(); arrancar(g); };
@@ -198,8 +260,6 @@ async function arrancar(giro) {
   const { renderer, scene, camera } = mind;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  scene.add(new THREE.HemisphereLight(0xfff0e0, 0x302020, 1.7 * (cfg.luz ?? 1)));
-  const sol = new THREE.DirectionalLight(0xffffff, 1.6 * (cfg.luz ?? 1)); sol.position.set(0.5, 1, 2); scene.add(sol);
 
   // el «mundo» sigue a la imagen; con ella perdida, al giroscopio
   const world = new THREE.Group(); world.matrixAutoUpdate = false; scene.add(world);
@@ -209,6 +269,34 @@ async function arrancar(giro) {
   if (m.centro) content.position.set(-m.centro[0] / W, -m.centro[1] / W, -(m.centro[2] || 0) / W);
   world.add(content);
   for (const k in modelos) content.add(modelos[k].holder);
+  // luz: de noche, solo desde abajo (los focos de la plaza), cálida; un poco de cielo para que no sea negro del todo
+  // (va dentro de la fachada: «abajo» es abajo en la plaza, gire como gire el móvil)
+  const LZ = cfg.luz ?? 1;
+  content.add(new THREE.HemisphereLight(0x22304a, 0x000000, 0.35 * LZ));
+  for (const [pos, col, int] of (cfg.luces || [[[-8, -16, 14], 0xffc890, 3.4], [[9, -16, 8], 0xffa860, 2.4], [[0, -12, -6], 0xff8a40, 1.2]])) {
+    const l = new THREE.DirectionalLight(col, int * LZ);
+    l.position.set(...pos); l.target.position.set(0, 2, 0);
+    content.add(l); content.add(l.target);
+  }
+  // efectos de cada modelo: fuego (partículas desde un hueso de la boca) y luces que se encienden un rato
+  for (const id in modelos) {
+    const M = modelos[id];
+    M.fx = (M.def.efectos || []).map(e => {
+      if (e.tipo === 'fuego') {
+        const bone = M.holder.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(e.hueso || '')) || null;
+        const head = M.holder.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(e.cabeza || '')) || (bone && bone.parent && bone.parent.parent) || null;
+        const f = fuego(e); content.add(f.points);
+        const luz = new THREE.PointLight(0xff8a30, 0, (e.alcance || 18) / W, 0); content.add(luz);
+        return { e, kind: 'fuego', bone, head, f, luz };
+      }
+      if (e.tipo === 'luz') {
+        const luz = new THREE.PointLight(new THREE.Color(e.color || '#ff7a2a'), 0, (e.alcance || 14) / W, 0);
+        luz.position.fromArray(e.pos || [0, 0, 0]); content.add(luz);
+        return { e, kind: 'luz', luz };
+      }
+      return null;
+    }).filter(Boolean);
+  }
   // oclusor: la fachada tapa lo que está detrás (salvo los huecos: puerta, ventanas…)
   if (cfg.oclusor !== false && m.alto_m) {
     const hw = W / 2, hh = m.alto_m / 2, c = m.centro || [0, 0, 0];
@@ -271,11 +359,42 @@ async function arrancar(giro) {
       if (T !== null) for (const c of cues) if (c.m === id && T >= c.t && T - c.t < M.dur) el = T - c.t;
       for (const c of liveCues) if (c.m === id) { const e = (lumNow() - c.at) / 1000; if (e >= 0 && e < M.dur) el = e; }
       M.holder.visible = el !== null;
+      M.el = el;
       if (el !== null) {
         M.mixer.setTime(M.def.bucle ? el : Math.min(el, Math.max(0, M.clipDur - 1e-3)));
+        M.holder.updateMatrixWorld(true);
         if (el < 0.35 && ultimoFlash !== id + Math.floor((T ?? 0) * 10) && cfg.destello !== false) {
           ultimoFlash = id + Math.floor((T ?? 0) * 10); const f = $('flash'); f.style.transition = 'none'; f.style.opacity = '0.55';
           requestAnimationFrame(() => { f.style.transition = 'opacity .6s'; f.style.opacity = '0'; });
+        }
+      }
+    }
+
+    // efectos (fuego, luces)
+    const now = performance.now() / 1000, dt = Math.min(0.1, now - (window.__ultT || now)); window.__ultT = now;
+    for (const id in modelos) {
+      const M = modelos[id];
+      const el = M.holder.visible ? M.el : null;
+      for (const x of M.fx || []) {
+        const on = el !== null && el >= x.e.desde && el <= x.e.hasta;
+        if (x.kind === 'luz') {
+          const k = on ? Math.max(0, 1 - (el - x.e.desde) / Math.max(0.1, x.e.hasta - x.e.desde)) : 0;
+          x.luz.intensity = (x.e.intensidad || 6) * k * (0.85 + 0.15 * Math.sin(now * 40));
+        } else if (x.kind === 'fuego') {
+          let o = null, d = null;
+          if (on && x.bone) {
+            o = content.worldToLocal(x.bone.getWorldPosition(new THREE.Vector3()));
+            const h = x.head ? content.worldToLocal(x.head.getWorldPosition(new THREE.Vector3())) : o.clone().add(new THREE.Vector3(0, 0, -1));
+            // hacia donde mira el dragón (y un poco hacia donde apunta la cabeza)
+            const fw = new THREE.Vector3(0, 0, 1).transformDirection(M.holder.children[0].getObjectByName('dragon')?.matrixWorld || M.holder.matrixWorld);
+            const fwL = content.worldToLocal(fw.clone().add(content.getWorldPosition(new THREE.Vector3()))).normalize();
+            d = o.clone().sub(h).normalize().multiplyScalar(0.3).add(fwL.multiplyScalar(0.7)).normalize();
+            if (x.e.bajar) d.y -= x.e.bajar; d.normalize();
+          }
+          const px = renderer.getDrawingBufferSize(new THREE.Vector2()).y;
+          x.f.update(dt, on ? o : null, d, px * 0.5 / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / W);
+          x.luz.intensity = on ? (x.e.luz ?? 5) * (0.75 + 0.25 * Math.sin(now * 31) * Math.sin(now * 17)) : 0;
+          if (o) x.luz.position.copy(o).addScaledVector(d, 2.5);
         }
       }
     }
@@ -296,4 +415,4 @@ async function arrancar(giro) {
 }
 
 // para pruebas automáticas
-window.__lar = { get state() { return state; }, get clock() { return clock; }, get anclado() { return anclado; }, showTime, modelos };
+window.__lar = { saltar(t, pausa) { if (DEBUG) state = pausa ? { st: 'pause', t0: 0, pos: t, seq: state.seq + 1, cues: state.cues } : { st: 'play', t0: lumNow() - t * 1000, pos: 0, seq: state.seq + 1, cues: state.cues }; }, get state() { return state; }, get clock() { return clock; }, get anclado() { return anclado; }, showTime, modelos };

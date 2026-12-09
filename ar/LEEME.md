@@ -12,3 +12,5 @@ Web de realidad aumentada para el público (sin app). La genera y la controla **
 
 Ojo: esta web se regenera desde el repositorio privado (Next). Copia también la carpeta `ar/` allí
 (en `public/`) para que no se pierda.
+
+Créditos: el dragón de la demo está basado en «Demon_dragon» de endlessvoidmc (Sketchfab), CC-BY-4.0.

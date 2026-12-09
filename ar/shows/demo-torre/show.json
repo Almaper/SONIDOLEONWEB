@@ -5,15 +5,71 @@
   "broker": "wss://broker.emqx.io:8084/mqtt",
   "marcador": {
     "mind": "marcador.mind",
-    "imagenes": ["calibracion.jpg", "fachada.jpg"],
+    "imagenes": [
+      "calibracion.jpg",
+      "fachada.jpg"
+    ],
     "ancho_m": 11.0,
     "alto_m": 13.85,
-    "centro": [0, 0, 0]
+    "centro": [
+      0,
+      0,
+      0
+    ]
   },
-  "oclusor": { "huecos": [ { "x": 0.063, "y": -5.437, "w": 1.785, "h": 2.542, "arco": true } ] },
+  "oclusor": {
+    "huecos": [
+      {
+        "x": 0.063,
+        "y": -5.437,
+        "w": 1.785,
+        "h": 2.542,
+        "arco": true
+      }
+    ]
+  },
   "modelos": [
-    { "id": "dragon", "nombre": "el dragón", "archivo": "modelos/dragon.glb", "anim": "vuelo", "escala": 1, "bucle": false, "dur": 0 }
+    {
+      "id": "dragon",
+      "nombre": "el dragón",
+      "archivo": "modelos/dragon.glb",
+      "anim": "vuelo",
+      "escala": 1,
+      "bucle": false,
+      "dur": 0,
+      "efectos": [
+        {
+          "tipo": "luz",
+          "pos": [
+            0.06,
+            -5.6,
+            0.8
+          ],
+          "color": "#ff7a2a",
+          "intensidad": 9,
+          "alcance": 16,
+          "desde": 0,
+          "hasta": 2.4
+        },
+        {
+          "tipo": "fuego",
+          "hueso": "fireBreath.28_2",
+          "cabeza": "head.25_21",
+          "desde": 12.9,
+          "hasta": 14.2,
+          "bajar": 0.12,
+          "luz": 6,
+          "alcance": 22
+        }
+      ]
+    }
   ],
-  "cues": [ { "t": 48.0, "m": "dragon" } ],
-  "luz": 1.0
+  "cues": [
+    {
+      "t": 48.0,
+      "m": "dragon"
+    }
+  ],
+  "luz": 1.0,
+  "credito": "Dragón basado en «Demon_dragon» de endlessvoidmc (sketchfab.com), CC-BY-4.0"
 }
