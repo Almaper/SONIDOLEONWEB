@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07080c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Lumentia AR · Sonido León</title>
 <meta name="robots" content="noindex">
 <link rel="icon" href="/icon.png">
@@ -81,12 +84,20 @@
   <button class="suave" id="bReintentar">Volver a intentarlo</button>
 </section>
 
+<section class="pantalla" id="pFoto" style="gap:14px">
+  <div class="marca"><b>Lumentia</b> AR · Sonido León</div>
+  <h1 style="font-size:22px">¡Tu foto con el dragón!</h1>
+  <img id="fImg" alt="Tu foto" style="max-width:86vw;max-height:58vh;border-radius:14px;box-shadow:0 10px 40px #000a">
+  <button class="grande" id="bCompartir">Compartir</button>
+  <div style="display:flex;gap:10px"><button class="suave" id="bGuardar">Guardar</button><button class="suave" id="bCerrarFoto">Cerrar</button></div>
+</section>
+
 <div id="mira"><div></div></div>
 <div id="hud"><div class="chip" id="hEstado">Buscando la torre…</div><div class="chip" id="hTiempo" style="display:none"></div></div>
 <div id="hudAbajo"><button class="suave" id="bRepetir" style="display:none">↻ Repetir</button></div>
 <div id="dbg"></div>
 
 <script src="./lib/mqtt.min.js"></script>
-<script type="module" src="./ar.js"></script>
+<script type="module" src="./ar.js?v=4"></script>
 </body>
 </html>

@@ -56,10 +56,14 @@
           "hueso": "fireBreath.28_2",
           "cabeza": "head.25_21",
           "desde": 12.9,
-          "hasta": 14.2,
+          "hasta": 14.7,
           "bajar": 0.12,
-          "luz": 6,
-          "alcance": 22
+          "luz": 8,
+          "alcance": 22,
+          "ritmo": 650,
+          "velocidad": 26,
+          "apertura": 0.28,
+          "particulas": 1400
         }
       ]
     }
@@ -71,5 +75,11 @@
     }
   ],
   "luz": 1.0,
-  "credito": "Dragón basado en «Demon_dragon» de endlessvoidmc (sketchfab.com), CC-BY-4.0"
+  "credito": "Dragón basado en «Demon_dragon» de endlessvoidmc (sketchfab.com), CC-BY-4.0",
+  "rev": 5,
+  "hashtag": "#LaTorreDelDragón",
+  "foto": {
+    "t": 61.8,
+    "mostrar": 70.0
+  }
 }

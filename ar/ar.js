@@ -130,7 +130,7 @@ async function marcadorSrc() {
 }
 
 for (const d of cfg.modelos || []) {
-  const gltf = await loader.loadAsync(BASE + d.archivo);
+  const gltf = await loader.loadAsync(BASE + d.archivo + (cfg.rev ? '?v=' + cfg.rev : ''));
   const root = gltf.scene;
   root.traverse(o => { if (o.isMesh) { o.frustumCulled = false; if (o.material) o.material.depthWrite = !o.material.transparent; } });
   const holder = new THREE.Group();
@@ -249,7 +249,12 @@ function fuego(e) {
 
 /* ---------------- AR ---------------- */
 let mind = null;
-$('bActivar').onclick = () => { const g = pedirGiro(); arrancar(g); };
+$('bActivar').onclick = () => {
+  // pantalla completa: tiene que pedirse en el mismo toque (en iPhone Safari no existe: se ignora)
+  try { const el = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI: 'hide' })?.catch?.(() => {}); } catch (e) {}
+  try { screen.orientation?.lock?.('portrait').catch(() => {}); } catch (e) {}
+  const g = pedirGiro(); arrancar(g);
+};
 $('bReintentar').onclick = () => location.reload();
 
 async function arrancar(giro) {
@@ -258,6 +263,7 @@ async function arrancar(giro) {
   mind = new MindARThree({ container: $('ar'), imageTargetSrc: targetSrc, maxTrack: 1, uiLoading: 'no', uiScanning: 'no', uiError: 'no',
                            filterMinCF: 0.0001, filterBeta: 0.004, missTolerance: 6, warmupTolerance: 3 });
   const { renderer, scene, camera } = mind;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
@@ -333,25 +339,42 @@ async function arrancar(giro) {
   }
 
   let ultimoFlash = -1;
+  // suavizado: la posición del mundo (el reconocimiento tiembla un poco) y el tiempo de la animación (sin saltos)
+  const mT = new THREE.Matrix4(), pS = new THREE.Vector3(), qS = new THREE.Quaternion(), sS = new THREE.Vector3();
+  const pT = new THREE.Vector3(), qT = new THREE.Quaternion(), sT = new THREE.Vector3();
+  let suave = false, tAnim = null, tPrev = performance.now();
+  function suavizar(M) {
+    M.decompose(pT, qT, sT);
+    if (!suave || pT.distanceTo(pS) > 0.6) { pS.copy(pT); qS.copy(qT); sS.copy(sT); suave = true; }
+    else { pS.lerp(pT, 0.3); qS.slerp(qT, 0.3); sS.lerp(sT, 0.3); }
+    world.matrix.compose(pS, qS, sS);
+  }
+  function tiempoSuave(T) {
+    const now = performance.now(), dt = Math.min(0.2, (now - tPrev) / 1000); tPrev = now;
+    if (T === null) { tAnim = null; return null; }
+    if (state.st !== 'play' || tAnim === null || Math.abs(T - tAnim) > 0.4) tAnim = T;
+    else { tAnim += dt; tAnim += (T - tAnim) * 0.04; }      // avanza con el reloj del móvil y se corrige poco a poco
+    return tAnim;
+  }
   renderer.setAnimationLoop(() => {
     const a = anchors.find(x => x.visible);
     if (a) {
       mA.copy(a.group.matrix); qA.copy(qDev);
-      world.matrix.copy(mA); world.visible = true;
+      suavizar(mA); world.visible = true;
       if (!anclado) { anclado = true; anclajes++; presencia(); if (MODE === 'prueba' && !visto) empezarPrueba(); }
       visto = true; perdidoDesde = 0;
     } else if (visto) {
       if (anclado) { anclado = false; perdidoDesde = performance.now(); presencia(); }
       if (hayGiro) {                    // la cámara giró desde que se vio la imagen: se gira el mundo al revés
         qd.copy(qDev).invert().multiply(qA);
-        world.matrix.makeRotationFromQuaternion(qd).multiply(mA);
-      } else world.matrix.copy(mA);
+        suavizar(mT.makeRotationFromQuaternion(qd).multiply(mA));
+      } else suavizar(mA);
       world.visible = true;
     } else world.visible = false;
     world.matrixWorldNeedsUpdate = true;
 
     // cues
-    const T = showTime();
+    const T = tiempoSuave(showTime());
     const cues = state.cues || cfg.cues || [];
     for (const id in modelos) {
       const M = modelos[id];
@@ -371,6 +394,7 @@ async function arrancar(giro) {
     }
 
     // efectos (fuego, luces)
+    let fuegoActivo = false;
     const now = performance.now() / 1000, dt = Math.min(0.1, now - (window.__ultT || now)); window.__ultT = now;
     for (const id in modelos) {
       const M = modelos[id];
@@ -394,10 +418,15 @@ async function arrancar(giro) {
           const px = renderer.getDrawingBufferSize(new THREE.Vector2()).y;
           x.f.update(dt, on ? o : null, d, px * 0.5 / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / W);
           x.luz.intensity = on ? (x.e.luz ?? 5) * (0.75 + 0.25 * Math.sin(now * 31) * Math.sin(now * 17)) : 0;
+          fuegoActivo = fuegoActivo || on;
           if (o) x.luz.position.copy(o).addScaledVector(d, 2.5);
         }
       }
     }
+
+    const fl = $('flash');
+    if (fuegoActivo) { fl.style.transition = 'none'; fl.style.background = '#ff7a1a'; fl.style.opacity = String(0.10 + 0.08 * Math.sin(now * 23) * Math.sin(now * 9)); fl.dataset.fuego = '1'; }
+    else if (fl.dataset.fuego) { fl.dataset.fuego = ''; fl.style.transition = 'opacity .5s'; fl.style.opacity = '0'; setTimeout(() => { fl.style.background = ''; }, 600); }
 
     // textos
     const est = $('hEstado');
@@ -411,8 +440,67 @@ async function arrancar(giro) {
         `show ${state.st} t=${T === null ? '—' : T.toFixed(2)}  seq ${state.seq}\nanclado ${anclado} giro ${hayGiro}`;
     }
     renderer.render(scene, camera);
+    // (justo después de dibujar: el lienzo aún tiene la imagen)
+    const fo = cfg.foto || {};
+    if (T !== null && fo.t !== undefined && !foto.hecha && T >= fo.t && T < fo.t + 2) hacerFoto(renderer, mind);
+    const fin = fo.mostrar ?? finDelShow();
+    if (foto.hecha && !foto.vista && T !== null && T >= fin) enseñarFoto();
   });
 }
 
+/* ---------------- foto para redes ---------------- */
+const foto = { hecha: false, vista: false, blob: null, url: '' };
+function finDelShow() {
+  let f = 0;
+  for (const c of state.cues || cfg.cues || []) { const M = modelos[c.m]; f = Math.max(f, c.t + (M ? M.dur : 0)); }
+  return f + 1;
+}
+function hacerFoto(renderer, mind) {
+  foto.hecha = true;
+  try {
+    const cv = renderer.domElement, w = cv.width, h = cv.height, k = w / cv.clientWidth;
+    const out = document.createElement('canvas'); out.width = w; out.height = h;
+    const g = out.getContext('2d');
+    const v = mind.video;
+    if (v) g.drawImage(v, (parseFloat(v.style.left) || 0) * k, (parseFloat(v.style.top) || 0) * k, parseFloat(v.style.width) * k, parseFloat(v.style.height) * k);
+    g.drawImage(cv, 0, 0);
+    marco(g, w, h);
+    out.toBlob(b => { foto.blob = b; foto.url = URL.createObjectURL(b); }, 'image/jpeg', 0.9);
+  } catch (e) { console.warn('foto', e); foto.hecha = false; }
+}
+function marco(g, w, h) {
+  const u = w / 1080;
+  const grd = g.createLinearGradient(0, h * 0.68, 0, h);
+  grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(1, 'rgba(0,0,0,0.85)');
+  g.fillStyle = grd; g.fillRect(0, h * 0.68, w, h * 0.32);
+  g.strokeStyle = 'rgba(255,198,90,0.85)'; g.lineWidth = 6 * u; g.strokeRect(24 * u, 24 * u, w - 48 * u, h - 48 * u);
+  g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.font = `700 ${78 * u}px system-ui, -apple-system, Segoe UI, Roboto, sans-serif`;
+  g.fillText(cfg.titulo || 'Lumentia AR', 64 * u, h - 230 * u, w - 128 * u);
+  g.fillStyle = '#ffc65a'; g.font = `600 ${46 * u}px system-ui, -apple-system, Segoe UI, Roboto, sans-serif`;
+  g.fillText(cfg.hashtag || '', 64 * u, h - 160 * u, w - 128 * u);
+  g.fillStyle = 'rgba(255,255,255,0.8)'; g.font = `400 ${34 * u}px system-ui, -apple-system, Segoe UI, Roboto, sans-serif`;
+  const fecha = new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
+  g.fillText((cfg.lugar ? cfg.lugar + ' · ' : '') + fecha, 64 * u, h - 104 * u, w - 128 * u);
+  g.textAlign = 'right'; g.fillStyle = 'rgba(80,205,240,0.9)'; g.font = `600 ${28 * u}px system-ui, -apple-system, Segoe UI, Roboto, sans-serif`;
+  g.fillText('Sonido León · Lumentia AR', w - 64 * u, h - 60 * u);
+}
+function enseñarFoto() {
+  if (!foto.url) return;
+  foto.vista = true;
+  $('fImg').src = foto.url;
+  pantalla('pFoto');
+}
+$('bCompartir').onclick = async () => {
+  if (!foto.blob) return;
+  const file = new File([foto.blob], 'lumentia-ar.jpg', { type: 'image/jpeg' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: cfg.titulo || 'Lumentia AR', text: cfg.hashtag || '' }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  $('bGuardar').click();
+};
+$('bGuardar').onclick = () => { const a = document.createElement('a'); a.href = foto.url; a.download = 'lumentia-ar.jpg'; document.body.appendChild(a); a.click(); a.remove(); };
+$('bCerrarFoto').onclick = () => pantalla('');
+
 // para pruebas automáticas
-window.__lar = { saltar(t, pausa) { if (DEBUG) state = pausa ? { st: 'pause', t0: 0, pos: t, seq: state.seq + 1, cues: state.cues } : { st: 'play', t0: lumNow() - t * 1000, pos: 0, seq: state.seq + 1, cues: state.cues }; }, get state() { return state; }, get clock() { return clock; }, get anclado() { return anclado; }, showTime, modelos };
+window.__lar = { foto, enseñarFoto, saltar(t, pausa) { if (DEBUG) state = pausa ? { st: 'pause', t0: 0, pos: t, seq: state.seq + 1, cues: state.cues } : { st: 'play', t0: lumNow() - t * 1000, pos: 0, seq: state.seq + 1, cues: state.cues }; }, get state() { return state; }, get clock() { return clock; }, get anclado() { return anclado; }, showTime, modelos };
