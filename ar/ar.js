@@ -173,6 +173,14 @@ if (MODE === 'prueba') $('iTexto').textContent = 'Modo prueba: apunta a la image
 
 /* ---------------- giroscopio ---------------- */
 const qDev = new THREE.Quaternion(); let hayGiro = false;
+const SEG = P.get('seg') || 'mixto';              // mixto: giroscopio + cámara · camara: solo la cámara (para comparar)
+const LAT = (parseFloat(P.get('lat')) || 100) / 1000;   // retraso de la cámara respecto al giroscopio (s)
+const histQ = [];                                  // [{t, q}] últimos ~0,5 s
+function qEn(t) {                                  // giro del móvil en el instante t (el más cercano guardado)
+  let best = null;
+  for (let i = histQ.length - 1; i >= 0; i--) { if (histQ[i].t <= t) { best = histQ[i]; break; } }
+  return (best || histQ[0] || { q: qDev }).q;
+}
 {
   const zee = new THREE.Vector3(0, 0, 1), eu = new THREE.Euler(), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
   window.addEventListener('deviceorientation', e => {
@@ -182,6 +190,9 @@ const qDev = new THREE.Quaternion(); let hayGiro = false;
     eu.set(e.beta * D, e.alpha * D, -e.gamma * D, 'YXZ');
     qDev.setFromEuler(eu); qDev.multiply(q1); qDev.multiply(q0.setFromAxisAngle(zee, -orient));
     hayGiro = true;
+    const now = performance.now() / 1000;
+    histQ.push({ t: now, q: qDev.clone() });
+    while (histQ.length && histQ[0].t < now - 0.6) histQ.shift();
   });
 }
 async function pedirGiro() {
@@ -326,7 +337,7 @@ async function arrancar(giro) {
   const medida = { M: new THREE.Matrix4(), q: new THREE.Quaternion(), nueva: false };
   for (let i = 0; i < nT; i++) {
     const an = mind.addAnchor(i);
-    an.onTargetUpdate = () => { if (an.visible) { medida.M.copy(an.group.matrix); medida.q.copy(qDev); medida.nueva = true; } };
+    an.onTargetUpdate = () => { if (an.visible) { medida.M.copy(an.group.matrix); medida.q.copy(qEn(performance.now() / 1000 - LAT)); medida.nueva = true; } };
     anchors.push(an);
   }
   const mA = new THREE.Matrix4(), qA = new THREE.Quaternion(), tmp = new THREE.Matrix4(), qd = new THREE.Quaternion();
@@ -367,11 +378,12 @@ async function arrancar(giro) {
   // reconocimiento de la cámara corrige la posición poco a poco. Sin imagen, sigue con el giroscopio.
   const E = new THREE.Matrix4(), qPrev = new THREE.Quaternion(), Rg = new THREE.Matrix4(), Mm = new THREE.Matrix4();
   const pE = new THREE.Vector3(), qE = new THREE.Quaternion(), sE = new THREE.Vector3();
-  let hayE = false;
+  let hayE = false; const qPrevCam = new THREE.Quaternion();
   renderer.setAnimationLoop(() => {
     const a = anchors.find(x => x.visible);
     // 1) predicción con el giroscopio: lo que ha girado el móvil desde el fotograma anterior
-    if (hayE && hayGiro) {
+    const giro = hayGiro && SEG !== 'camara';
+    if (hayE && giro) {
       qd.copy(qDev).invert().multiply(qPrev);
       E.premultiply(Rg.makeRotationFromQuaternion(qd));
     }
@@ -380,13 +392,13 @@ async function arrancar(giro) {
     if (medida.nueva) {
       medida.nueva = false;
       Mm.copy(medida.M);
-      if (hayGiro) Mm.premultiply(Rg.makeRotationFromQuaternion(qd.copy(qDev).invert().multiply(medida.q)));
+      if (giro) Mm.premultiply(Rg.makeRotationFromQuaternion(qd.copy(qDev).invert().multiply(medida.q)));
       Mm.decompose(pT, qT, sT);
       if (!hayE) { E.copy(Mm); hayE = true; }
       else {
         E.decompose(pE, qE, sE);
         const lejos = pE.distanceTo(pT) > 0.5 || qE.angleTo(qT) > 0.6;
-        const k = lejos ? 1 : (hayGiro ? 0.3 : 0.5);
+        const k = lejos ? 1 : (giro ? 0.25 : 0.45);
         pE.lerp(pT, k); qE.slerp(qT, k); sE.lerp(sT, k);
         E.compose(pE, qE, sE);
       }
@@ -395,6 +407,10 @@ async function arrancar(giro) {
       if (!anclado) { anclado = true; anclajes++; presencia(); if (MODE === 'prueba' && !visto) empezarPrueba(); }
       visto = true; perdidoDesde = 0;
     } else if (visto && anclado) { anclado = false; perdidoDesde = performance.now(); presencia(); }
+    if (hayE && !a && SEG === 'camara' && hayGiro) {        // modo cámara: sin imagen, el giroscopio lo mantiene
+      qd.copy(qDev).invert().multiply(qPrevCam); E.premultiply(Rg.makeRotationFromQuaternion(qd));
+    }
+    qPrevCam.copy(qDev);
     if (hayE) { world.matrix.copy(E); world.visible = true; } else world.visible = false;
     world.matrixWorldNeedsUpdate = true;
 
@@ -463,7 +479,7 @@ async function arrancar(giro) {
     if (DEBUG) {
       const d = $('dbg'); d.style.display = 'block';
       d.textContent = `modo ${MODE}  mqtt ${net?.connected ? 'sí' : 'no'}\nreloj ${clock.ok ? Math.round(clock.off) + ' ms (rtt ' + clock.rtt + ')' : '—'}\n` +
-        `show ${state.st} t=${T === null ? '—' : T.toFixed(2)}  seq ${state.seq}\nanclado ${anclado} giro ${hayGiro}`;
+        `show ${state.st} t=${T === null ? '—' : T.toFixed(2)}  seq ${state.seq}\nanclado ${anclado} giro ${hayGiro} seg ${SEG} lat ${LAT * 1000}`;
     }
     renderer.render(scene, camera);
     // (justo después de dibujar: el lienzo aún tiene la imagen)
