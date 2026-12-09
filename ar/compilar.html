@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preparar marcador · Lumentia AR</title><meta name="robots" content="noindex">
+<style>
+ body{margin:0;min-height:100vh;background:#07080c;color:#eef1f7;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:18px;padding:40px 20px}
+ h1{font-size:24px;margin:0} p{color:#9aa3b5;max-width:560px;text-align:center;line-height:1.5;margin:0}
+ #zona{border:2px dashed #50cdf088;border-radius:16px;padding:30px;min-width:300px;text-align:center;cursor:pointer}
+ #zona.sobre{background:#50cdf018} .barra{width:320px;height:6px;background:#ffffff18;border-radius:3px;overflow:hidden}.barra i{display:block;height:100%;width:0;background:#50cdf0}
+ .imgs{display:flex;gap:12px;flex-wrap:wrap;justify-content:center} .imgs img{height:140px;border-radius:8px}
+ a.btn{background:#50cdf0;color:#05222c;font-weight:700;padding:12px 26px;border-radius:999px;text-decoration:none;display:none}
+</style></head><body>
+<h1>Preparar el marcador de Lumentia AR</h1>
+<p>Arrastra aquí la imagen de calibración (y, si quieres, la de la fachada limpia: se pueden poner varias, en el mismo orden que en Lumentia). Se procesa en este ordenador: no se sube a ningún sitio. Al acabar, guarda <b>marcador.mind</b> en la carpeta del show.</p>
+<div id="zona">Suelta las imágenes aquí o haz clic<input type="file" id="f" accept="image/*" multiple hidden></div>
+<div class="imgs" id="imgs"></div>
+<div class="barra"><i id="b"></i></div><p id="t"></p>
+<a class="btn" id="dl" download="marcador.mind">Descargar marcador.mind</a>
+<script type="module">
+import { Compiler } from './lib/mindar/mindar-image.prod.js';
+const $=id=>document.getElementById(id);
+const z=$('zona'), f=$('f');
+z.onclick=()=>f.click();
+z.ondragover=e=>{e.preventDefault();z.classList.add('sobre')}; z.ondragleave=()=>z.classList.remove('sobre');
+z.ondrop=e=>{e.preventDefault();z.classList.remove('sobre');go([...e.dataTransfer.files])};
+f.onchange=()=>go([...f.files]);
+async function go(files){
+  files=files.filter(x=>x.type.startsWith('image/')); if(!files.length) return;
+  $('imgs').innerHTML=''; $('dl').style.display='none';
+  const imgs=await Promise.all(files.map(fl=>new Promise(ok=>{const im=new Image();im.onload=()=>ok(im);im.src=URL.createObjectURL(fl);$('imgs').appendChild(im)})));
+  $('t').textContent='Procesando… (puede tardar un minuto)';
+  const c=new Compiler();
+  await c.compileImageTargets(imgs,p=>{$('b').style.width=p.toFixed(0)+'%'});
+  const data=await c.exportData();
+  const url=URL.createObjectURL(new Blob([data]));
+  $('dl').href=url; $('dl').style.display='inline-block'; $('t').textContent='Listo: '+imgs.length+' imagen(es).';
+  window.__mind=data;
+}
+window.compilarUrls=async(urls)=>{ const imgs=await Promise.all(urls.map(u=>new Promise((ok,ko)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=ko;im.src=u}))); const c=new Compiler(); await c.compileImageTargets(imgs,()=>{}); const d=await c.exportData(); let s=''; const u8=new Uint8Array(d); for(let i=0;i<u8.length;i+=0x8000) s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000)); return btoa(s); };
+window.listo=true;
+</script></body></html>

@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "titulo": "La torre del dragón",
+  "invitacion": "Apunta a la torre y descubre lo que esconde",
+  "broker": "wss://broker.emqx.io:8084/mqtt",
+  "marcador": {
+    "mind": "marcador.mind",
+    "imagenes": ["calibracion.jpg", "fachada.jpg"],
+    "ancho_m": 11.0,
+    "alto_m": 13.85,
+    "centro": [0, 0, 0]
+  },
+  "oclusor": { "huecos": [ { "x": 0.063, "y": -5.437, "w": 1.785, "h": 2.542, "arco": true } ] },
+  "modelos": [
+    { "id": "dragon", "nombre": "el dragón", "archivo": "modelos/dragon.glb", "anim": "vuelo", "escala": 1, "bucle": false, "dur": 0 }
+  ],
+  "cues": [ { "t": 48.0, "m": "dragon" } ],
+  "luz": 1.0
+}
