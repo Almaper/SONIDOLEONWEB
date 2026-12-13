@@ -84,10 +84,16 @@ input{font-size:18px;padding:12px 14px;border-radius:12px;border:2px solid var(-
 #qrBox svg{width:100%;height:auto;display:block}
 .code{font-family:"Archivo Black",sans-serif;font-size:40px;letter-spacing:.12em}
 .board{display:grid;gap:8px}
-.row{display:grid;grid-template-columns:22px 1fr auto auto;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
+.row{display:grid;grid-template-columns:22px 1fr auto auto auto auto;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
 .row i{width:22px;height:22px;border-radius:50%}
 .row .pts{font-family:"Archivo Black",sans-serif;font-size:22px}
 .row.off{opacity:.4}
+.row .adj{min-height:36px;width:36px;padding:0;border-radius:10px;background:transparent;color:var(--mut);border:1px solid var(--line)}
+.dbl{display:flex;align-items:center;gap:10px;font-weight:600;flex-basis:100%}
+.dbl input{width:24px;height:24px;accent-color:var(--acc)}
+.rank{display:grid;gap:6px;margin-top:12px;font-size:20px;font-weight:800}
+.rank div{padding:6px 14px;border-radius:12px}
+.rules{font-size:13px;color:var(--mut)}
 .tag{font-size:13px;font-weight:800;padding:2px 8px;border-radius:99px}
 .tag.g{background:var(--go);color:#fff}.tag.r{background:var(--stop);color:#fff}
 </style>
@@ -99,11 +105,12 @@ input{font-size:18px;padding:12px 14px;border-radius:12px;border:2px solid var(-
   <div class="grid">
     <div>
       <label class="small">Pregunta (opcional, se muestra en los móviles)<input id="qIn" maxlength="300" placeholder="Escribe la pregunta o léela en voz alta"></label>
-      <div class="stage" id="stage" style="margin-top:14px"><div><div class="big" id="stageBig">Prepara la pregunta</div><div id="stageSub">Cuando termines de formularla, libera los pulsadores.</div></div></div>
+      <div class="stage" id="stage" style="margin-top:14px"><div><div class="big" id="stageBig">Prepara la pregunta</div><div id="stageSub">Cuando termines de formularla, libera los pulsadores.</div><div class="rank" id="stageRank"></div></div></div>
       <div class="ctrl">
+        <label class="dbl" id="dblBox"><input type="checkbox" id="dbl"> Pregunta doble (puntos ×2)</label>
         <button id="release">Liberar pulsadores</button>
-        <button id="ok" class="hide">Correcto (+1)</button>
-        <button id="ko" class="hide">Incorrecto: reabrir para los demás</button>
+        <button id="ok" class="hide">Correcto</button>
+        <button id="ko" class="hide">Incorrecto</button>
         <button id="reset" class="ghost">Anular y nueva pregunta</button>
       </div>
     </div>
@@ -113,8 +120,12 @@ input{font-size:18px;padding:12px 14px;border-radius:12px;border:2px solid var(-
         <div class="code" id="codeOut"></div>
         <div class="small">Escanead el QR o entrad en sonidoleon.com/pulsadores con este código</div>
         <button id="copyLink" class="ghost">Copiar enlace</button>
+        <a id="pubLink" target="_blank" rel="noopener" style="display:block;width:100%"><button type="button" style="width:100%;background:var(--acc);color:#111">Abrir pantalla del público</button></a>
+        <div class="small">Ábrela en el proyector o la TV (otra pestaña o dispositivo). Esta pantalla de presidente es solo para ti.</div>
       </div>
       <div class="card"><h2>Equipos</h2><div class="board" id="board"></div>
+        <div class="rules">Acierto +10 · acierto de rebote +5 · fallo −5 · pregunta doble ×2</div>
+        <button id="podium" style="background:var(--acc);color:#111">Ver clasificación final</button>
         <button id="zero" class="ghost">Poner marcadores a cero</button>
         <button id="endGame" class="ghost">Terminar partida</button>
       </div>
@@ -147,6 +158,32 @@ input{font-size:18px;padding:12px 14px;border-radius:12px;border:2px solid var(-
   <div class="foot"><div id="pmsg" style="font-weight:600"></div><div class="scores" id="pscores"></div><button id="leave" class="ghost">Cambiar de equipo</button></div>
 </section>
 
+<style>
+#pub{min-height:100vh;min-height:100dvh;display:grid;grid-template-rows:auto 1fr auto;gap:2vh;padding:3vh 3vw;background:var(--bg)}
+#pub header{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap}
+#pub header h1{font-size:clamp(28px,4vw,56px)}
+#pub .join{display:flex;align-items:center;gap:16px}
+#pubQr{background:#fff;padding:8px;border-radius:12px;line-height:0;width:clamp(90px,12vw,170px)}
+#pubQr svg{width:100%;height:auto;display:block}
+#pub .join .code{font-size:clamp(24px,3vw,44px)}
+#pubStage{border-radius:3vw;display:grid;place-items:center;text-align:center;padding:3vh 3vw;background:#2a2740;color:#fff;transition:background .2s}
+#pubStage.open{background:#0f6b3a}
+#pubBig{font-family:"Archivo Black",sans-serif;font-size:clamp(40px,8vw,140px);line-height:1}
+#pubSub{font-size:clamp(20px,2.6vw,44px);font-weight:600;margin-top:2vh}
+#pubQ{font-size:clamp(22px,3vw,52px);font-weight:800;max-width:30ch;margin:0 auto 3vh}
+#pubRank{display:grid;gap:1.2vh;margin-top:3vh;font-size:clamp(22px,3vw,50px);font-weight:800}
+#pubRank div{padding:.5vh 2vw;border-radius:1.5vw}
+#pubBars{display:grid;gap:1vh}
+#pubBars .b{display:grid;grid-template-columns:clamp(100px,12vw,200px) 1fr clamp(50px,5vw,90px);gap:1vw;align-items:center;font-weight:800;font-size:clamp(16px,2vw,32px)}
+#pubBars .b span{height:clamp(18px,3vh,40px);border-radius:99px;min-width:6px;transition:width .4s}
+#pubBars .b.off{opacity:.45}
+</style>
+<section id="pub" class="hide">
+  <header><h1>Pulsadores</h1><div class="join"><div><div class="small">Unirse: sonidoleon.com/pulsadores</div><div class="code" id="pubCode"></div></div><div id="pubQr"></div></div></header>
+  <div id="pubStage"><div><div id="pubQ"></div><div id="pubBig">Conectando…</div><div id="pubSub"></div><div id="pubRank"></div></div></div>
+  <div id="pubBars"></div>
+</section>
+
 <script src="mqtt.min.js"></script>
 <script src="qrcode.js"></script>
 <script>
@@ -163,8 +200,12 @@ const TEAMS = [
   {id:'naranja',n:'Naranja',c:'#ff8a1a',t:'#111'}
 ];
 const T = id => TEAMS.find(t=>t.id===id);
+const PTS = {acierto:10, rebote:5, fallo:-5};
+const fmt = n => (n>0?'+':n<0?'−':'')+Math.abs(n);
+const place = (rk,i) => 1 + rk.filter(r=>r.p>rk[i].p).length;
+const ranking = sc => TEAMS.map(t=>({t, p:+(sc&&sc[t.id])||0})).filter(r=>sc && sc[r.t.id]!=null).sort((a,b)=>b.p-a.p);
 const $ = id => document.getElementById(id);
-const show = id => {for(const s of ['home','host','play']) $(s).classList.toggle('hide',s!==id)};
+const show = id => {for(const s of ['home','host','play','pub']) $(s).classList.toggle('hide',s!==id)};
 const vib = p => {try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}};
 const rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)),x=>x.toString(36).padStart(2,'0')).join('').slice(0,n*2);
 const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -286,23 +327,34 @@ function draw(){
   if(!h){ txt='Esperando al presidente'; msg='Partida '+P.code }
   else if(!alive){ txt='Presidente desconectado'; msg='Esperando a que vuelva…' }
   else if(!P.mine){ txt='Entrando…'; msg='Reservando el color '+T(me).n }
-  else if(h.phase==='idle'){ txt='Escucha la pregunta'; msg='El presidente liberará los pulsadores.' }
+  else if(h.phase==='final'){
+    const rk = ranking(h.scores), i = rk.findIndex(r=>r.t.id===me);
+    cls = i===0 ? 'win' : ''; txt = i>=0 ? place(rk,i)+'º puesto' : 'Fin de la partida';
+    const top = rk.filter(r=>r.p===(rk[0]&&rk[0].p)); cls = i>=0 && place(rk,i)===1 ? 'win' : '';
+    msg = !rk.length ? '' : top.length>1 ? 'Empate en cabeza: '+top.map(r=>r.t.n).join(' y ')+' con '+rk[0].p+' puntos' : 'Gana el equipo '+rk[0].t.n+' con '+rk[0].p+' puntos';
+  }
+  else if(h.phase==='idle'){
+    txt='Escucha la pregunta'; msg='El presidente liberará los pulsadores.';
+    const l = h.last && typeof h.last==='object' ? h.last : null;
+    if(l && T(l.team)) msg = (l.ok ? 'Correcto: ' : 'Incorrecto: ') + T(l.team).n + ' ' + fmt(+l.pts||0) + ' puntos';
+    if(h.dbl) msg += ' · La siguiente pregunta vale doble';
+  }
   else if(h.phase==='open'){
     const ex = Array.isArray(h.excluded) && h.excluded.includes(me);
     if(ex){ cls='lose'; txt='Fallasteis'; msg='Ahora pueden contestar los demás.' }
     else if(P.pressed===h.round){ cls='open'; txt='¡Pulsado!'; msg='Comprobando quién ha sido el primero…' }
-    else { cls='open'; txt='¡PULSA!'; dis=false }
+    else { cls='open'; txt='¡PULSA!'; dis=false; if(h.dbl) msg='Pregunta doble: vale ×2' }
   }
   else if(h.phase==='locked'){
     const w = T(h.winner);
-    if(h.winner===me){ cls='win'; txt='¡Contestáis vosotros!'; msg='Habéis sido los más rápidos.' }
-    else { cls='lose'; txt='Bloqueado'; msg = w ? 'Contesta el equipo '+w.n : '' }
+    if(h.winner===me){ cls='win'; txt='¡Contestáis vosotros!'; msg='Responded en voz alta. El presidente validará la respuesta.' }
+    else { cls='lose'; txt='Bloqueado'; msg = w ? 'Contesta el equipo '+w.n+'. El presidente está validando…' : '' }
   }
   b.className=cls; b.textContent=txt; b.disabled=dis;
   $('pmsg').textContent = msg;
   $('pq').textContent = h && alive && typeof h.q==='string' ? h.q : '';
   const sc = h && h.scores && typeof h.scores==='object' ? h.scores : {};
-  $('pscores').innerHTML = TEAMS.filter(t=>+sc[t.id]).map(t=>`<span style="background:${t.c};color:${t.t}">${t.n} ${+sc[t.id]}</span>`).join('');
+  $('pscores').innerHTML = ranking(sc).map(r=>`<span style="background:${r.t.c};color:${r.t.t}">${r.t.n} ${r.p}</span>`).join('');
 }
 $('buzz').addEventListener('pointerdown', e=>{
   e.preventDefault();
@@ -336,6 +388,7 @@ function startHost(s){
   $('qIn').value = H.q || '';
   const link = PAGE + '#' + H.code;
   try{ const qr = qrcode(0,'M'); qr.addData(link); qr.make(); $('qrBox').innerHTML = qr.createSvgTag({cellSize:8, margin:0, scalable:true}) }catch(e){ $('qrBox').textContent = link }
+  $('pubLink').href = PAGE + '#ver-' + H.code;
   $('copyLink').onclick = async ()=>{ try{ await navigator.clipboard.writeText(link); $('copyLink').textContent='Enlace copiado' }catch(e){ $('copyLink').textContent=link } };
   const st = NS+H.code+'/s';
   const cli = H.cli = connect('pul_h_', {topic:st, payload:JSON.stringify({t:'off'}), qos:1, retain:true});
@@ -382,7 +435,7 @@ function pubTeams(){ const now=Date.now(), o={}; for(const k in H.teams) o[k] = 
 function pushHost(){
   if(!H) return;
   store.set('pul-host', {code:H.code, round:H.round, scores:H.scores, q:H.q, at:Date.now()});
-  if(H.cli && H.cli.connected) H.cli.publish(NS+H.code+'/s', JSON.stringify({t:'state', at:Date.now(), phase:H.phase, round:H.round, winner:H.winner, excluded:H.excluded, scores:H.scores, q:(H.q||'').slice(0,300), teams:pubTeams()}), {qos:1, retain:true});
+  if(H.cli && H.cli.connected) H.cli.publish(NS+H.code+'/s', JSON.stringify({t:'state', at:Date.now(), phase:H.phase, round:H.round, winner:H.winner, dbl:!!H.dbl, last:H.last||null, excluded:H.excluded, scores:H.scores, q:(H.q||'').slice(0,300), teams:pubTeams()}), {qos:1, retain:true});
   drawHost();
 }
 function drawHost(){
@@ -392,7 +445,16 @@ function drawHost(){
   stg.style.color = w ? w.t : '#fff';
   if(H.phase==='idle'){ $('stageBig').textContent='Prepara la pregunta'; $('stageSub').textContent='Cuando termines de formularla, libera los pulsadores.' }
   if(H.phase==='open'){ $('stageBig').textContent='¡Pulsadores libres!'; $('stageSub').textContent = H.excluded.length ? 'Sin '+H.excluded.map(x=>T(x).n).join(', ') : 'Esperando al primero…' }
-  if(H.phase==='locked' && w){ $('stageBig').textContent='Contesta '+w.n; $('stageSub').textContent='Los demás pulsadores están bloqueados.' }
+  if(H.phase==='locked' && w){ $('stageBig').textContent='Contesta '+w.n; $('stageSub').textContent='Escucha su respuesta y valídala: ¿es correcta?' }
+  if(H.phase==='idle' && H.last && T(H.last.team)) $('stageSub').textContent = T(H.last.team).n+': '+fmt(H.last.pts)+' puntos. Prepara la siguiente pregunta y libera los pulsadores.';
+  if(H.phase==='final'){ $('stageBig').textContent='Clasificación final'; $('stageSub').textContent='' }
+  $('stageRank').innerHTML = H.phase==='final' ? ranking(H.scores).map((r,i,arr)=>`<div style="background:${r.t.c};color:${r.t.t}">${place(arr,i)}º ${r.t.n} · ${r.p}</div>`).join('') : '';
+  const mult = H.dbl ? 2 : 1;
+  $('ok').textContent = 'Correcto: '+fmt((H.excluded.length ? PTS.rebote : PTS.acierto)*mult);
+  $('ko').textContent = 'Incorrecto: '+fmt(PTS.fallo*mult)+' y reabrir';
+  $('dblBox').classList.toggle('hide', H.phase!=='idle');
+  $('dbl').checked = !!H.dbl;
+  $('podium').textContent = H.phase==='final' ? 'Seguir jugando' : 'Ver clasificación final';
   $('release').classList.toggle('hide', H.phase!=='idle');
   $('ok').classList.toggle('hide', H.phase!=='locked');
   $('ko').classList.toggle('hide', H.phase!=='locked');
@@ -403,14 +465,31 @@ function drawHost(){
     if(H.phase==='locked') tag = t.id===H.winner ? '<span class="tag g">Contesta</span>' : '<span class="tag r">Bloqueado</span>';
     else if(H.excluded.includes(t.id)) tag = '<span class="tag r">Falló</span>';
     else if(!on) tag = '<span class="small">desconectado</span>';
-    return `<div class="row ${on?'':'off'}"><i style="background:${t.c}"></i><b>${t.n}</b>${tag||'<span></span>'}<span class="pts">${H.scores[t.id]||0}</span></div>`;
+    return `<div class="row ${on?'':'off'}"><i style="background:${t.c}"></i><b>${t.n}</b>${tag||'<span></span>'}<button class="adj" data-adj="-1" data-t="${t.id}" aria-label="Restar 1 a ${t.n}">−</button><span class="pts">${H.scores[t.id]||0}</span><button class="adj" data-adj="1" data-t="${t.id}" aria-label="Sumar 1 a ${t.n}">+</button></div>`;
   }).join('') || '<div class="small">Aún no se ha unido ningún equipo.</div>';
 }
 $('qIn').addEventListener('input', e=>{ if(H){ H.q = e.target.value; pushHost() } });
-$('release').addEventListener('click', ()=>{ H.round++; H.phase='open'; H.winner=null; H.excluded=[]; H.buzzes=null; beep(660,90); pushHost() });
-$('ok').addEventListener('click', ()=>{ if(H.winner) H.scores[H.winner]=(H.scores[H.winner]||0)+1; H.phase='idle'; H.winner=null; H.excluded=[]; H.q=''; $('qIn').value=''; pushHost() });
-$('ko').addEventListener('click', ()=>{ if(H.winner) H.excluded.push(H.winner); H.winner=null; H.round++; H.phase='open'; H.buzzes=null; pushHost() });
-$('reset').addEventListener('click', ()=>{ clearTimeout(H.timer); H.timer=null; H.buzzes=null; H.phase='idle'; H.winner=null; H.excluded=[]; H.q=''; $('qIn').value=''; pushHost() });
+const add = (team, pts)=>{ H.scores[team] = (H.scores[team]||0) + pts };
+$('dbl').addEventListener('change', e=>{ H.dbl = e.target.checked; pushHost() });
+$('release').addEventListener('click', ()=>{ H.round++; H.phase='open'; H.winner=null; H.excluded=[]; H.buzzes=null; H.last=null; beep(660,90); pushHost() });
+$('ok').addEventListener('click', ()=>{
+  if(!H.winner) return;
+  const pts = (H.excluded.length ? PTS.rebote : PTS.acierto) * (H.dbl?2:1);
+  add(H.winner, pts); H.last = {team:H.winner, pts, ok:true};
+  H.phase='idle'; H.winner=null; H.excluded=[]; H.dbl=false; H.q=''; $('qIn').value=''; pushHost();
+});
+$('ko').addEventListener('click', ()=>{
+  if(!H.winner) return;
+  const pts = PTS.fallo * (H.dbl?2:1);
+  add(H.winner, pts); H.last = {team:H.winner, pts, ok:false};
+  H.excluded.push(H.winner); H.winner=null; H.buzzes=null;
+  const tm = pubTeams(), left = Object.keys(tm).filter(k=>tm[k].on && !H.excluded.includes(k));
+  if(left.length){ H.round++; H.phase='open' } else { H.phase='idle'; H.excluded=[]; H.dbl=false }
+  pushHost();
+});
+$('reset').addEventListener('click', ()=>{ clearTimeout(H.timer); H.timer=null; H.buzzes=null; H.phase='idle'; H.winner=null; H.excluded=[]; H.dbl=false; H.last=null; H.q=''; $('qIn').value=''; pushHost() });
+$('podium').addEventListener('click', ()=>{ clearTimeout(H.timer); H.timer=null; H.buzzes=null; H.winner=null; H.excluded=[]; H.phase = H.phase==='final' ? 'idle' : 'final'; H.last=null; pushHost() });
+$('board').addEventListener('click', e=>{ const b=e.target.closest('[data-adj]'); if(!b) return; add(b.dataset.t, +b.dataset.adj); pushHost() });
 $('zero').addEventListener('click', ()=>{ H.scores={}; pushHost() });
 $('endGame').addEventListener('click', ()=>{
   if($('endGame').dataset.sure!=='1'){ $('endGame').dataset.sure='1'; $('endGame').textContent='Pulsa otra vez para terminar'; setTimeout(()=>{ $('endGame').dataset.sure=''; $('endGame').textContent='Terminar partida' }, 4000); return }
@@ -421,8 +500,64 @@ $('endGame').addEventListener('click', ()=>{
   location.hash = ''; location.reload();
 });
 
+/* ================= PANTALLA DEL PÚBLICO ================= */
+function startPublic(code){
+  show('pub');
+  document.title = 'Pulsadores · Pantalla del público';
+  $('pubCode').textContent = code;
+  try{ const qr = qrcode(0,'M'); qr.addData(PAGE+'#'+code); qr.make(); $('pubQr').innerHTML = qr.createSvgTag({cellSize:6, margin:0, scalable:true}) }catch(e){}
+  let st=null, stAt=0, prev=null;
+  const cli = connect('pul_s_');
+  cli.on('connect', ()=>cli.subscribe(NS+code+'/s',{qos:1}));
+  cli.on('message', (tp,b)=>{
+    const m = parse(b);
+    if(m && m.t==='state' && Date.now()-(+m.at||0) < 60000){
+      prev = st; st = m; stAt = Date.now();
+      if(m.phase==='open' && (!prev || prev.round!==m.round)) beep(660,90);
+      if(m.phase==='locked' && (!prev || prev.phase!=='locked')) beep(988,250);
+    } else st = null;
+    drawPub();
+  });
+  function drawPub(){
+    const stg = $('pubStage'), alive = st && Date.now()-stAt < 12000;
+    let cls='', bg='', ink='', big='Esperando al presidente', sub='Partida '+code, q='', rank='';
+    if(st && !alive){ big='Presidente desconectado'; sub='Esperando a que vuelva…' }
+    else if(st){
+      q = typeof st.q==='string' ? st.q : '';
+      const w = T(st.winner), l = st.last && typeof st.last==='object' ? st.last : null;
+      if(st.phase==='idle'){
+        big = 'Atentos a la pregunta'; sub = st.dbl ? 'La siguiente pregunta vale doble' : 'Escanead el QR para uniros';
+        if(l && T(l.team)){ const t=T(l.team); big = (l.ok?'¡Correcto! ':'Incorrecto · ')+t.n; sub = fmt(+l.pts||0)+' puntos'; bg = l.ok ? 'var(--go)' : 'var(--stop)'; ink='#fff' }
+      }
+      if(st.phase==='open'){
+        cls='open'; big='¡Pulsadores libres!';
+        const ex = Array.isArray(st.excluded) ? st.excluded.map(T).filter(Boolean) : [];
+        sub = (st.dbl?'Pregunta doble · ':'') + (ex.length ? 'Rebote: ya no pueden pulsar '+ex.map(t=>t.n).join(', ') : 'Primero en pulsar contesta');
+        if(l && !l.ok && T(l.team)) sub = 'Incorrecto '+T(l.team).n+' ('+fmt(+l.pts||0)+') · '+sub;
+      }
+      if(st.phase==='locked' && w){ big='Contesta '+w.n; sub='El presidente valida la respuesta'; bg=w.c; ink=w.t }
+      if(st.phase==='final'){
+        big='Clasificación final'; sub=''; q='';
+        rank = ranking(st.scores).map((r,i,arr)=>`<div style="background:${r.t.c};color:${r.t.t}">${place(arr,i)}º ${r.t.n} · ${r.p}</div>`).join('');
+      }
+    }
+    stg.className = cls; stg.style.background = bg; stg.style.color = ink;
+    $('pubBig').textContent = big; $('pubSub').textContent = sub; $('pubQ').textContent = q;
+    $('pubRank').innerHTML = rank;
+    const sc = st && st.scores && typeof st.scores==='object' ? st.scores : {};
+    const tm = st && st.teams && typeof st.teams==='object' ? st.teams : {};
+    const rows = TEAMS.map(t=>({t, p:+sc[t.id]||0, in: !!tm[t.id] || sc[t.id]!=null, on: !!(tm[t.id] && tm[t.id].on)})).filter(r=>r.in).sort((a,b)=>b.p-a.p);
+    const max = Math.max(10, ...rows.map(r=>Math.abs(r.p)));
+    $('pubBars').innerHTML = rows.map(r=>`<div class="b ${r.on?'':'off'}"><b style="color:${r.t.c}">${r.t.n}</b><span style="width:${Math.max(0,r.p)/max*100}%;background:${r.t.c}"></span><b style="text-align:end">${r.p}</b></div>`).join('');
+  }
+  setInterval(drawPub, 3000);
+  document.addEventListener('click', ()=>beep(0,1), {once:true});
+}
+
 /* ================= inicio ================= */
-const hc = cleanCode(location.hash.slice(1));
+const pv = location.hash.match(/^#ver-([A-Za-z0-9]{5})$/);
+if(pv) startPublic(cleanCode(pv[1]));
+const hc = pv ? '' : cleanCode(location.hash.slice(1));
 if(hc.length===5){ $('codeIn').value = hc; validate(); startPeek(); $('joinMsg').textContent='Código cargado desde el QR. Elige tu equipo.' }
 }
 </script>
